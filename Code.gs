@@ -71,6 +71,36 @@ var GAME_CONFIG = {
  * เปิดหน้าเว็บเกม (Web App) รองรับหน้าจอทัชสกรีนแนวนอนเต็มจอ
  */
 function doGet(e) {
+  var params = (e && e.parameter) ? e.parameter : {};
+  var apiAction = String(params.action || '');
+  if (apiAction === 'fastboot' || apiAction === 'assets' || apiAction === 'secondary' || apiAction === 'leaderboard' || apiAction === 'saveScore') {
+    var payload = {};
+    if (apiAction === 'fastboot') {
+      payload = getFastBootAssets();
+    } else if (apiAction === 'secondary') {
+      payload = getSecondaryAssets();
+    } else if (apiAction === 'assets') {
+      payload = getGameAssets();
+    } else if (apiAction === 'leaderboard') {
+      payload = getLeaderboard(Number(params.limit) || 10);
+    } else if (apiAction === 'saveScore') {
+      payload = saveScore(
+        params.playerName,
+        params.score,
+        params.distance,
+        params.monstersDefeated,
+        params.maxCombo
+      );
+    }
+    var jsonStr = JSON.stringify(payload);
+    if (params.callback) {
+      return ContentService.createTextOutput(String(params.callback) + '(' + jsonStr + ');')
+        .setMimeType(ContentService.MimeType.JAVASCRIPT);
+    }
+    return ContentService.createTextOutput(jsonStr)
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+
   var template = HtmlService.createTemplateFromFile('Index');
   var htmlOutput = template.evaluate();
 
@@ -898,5 +928,38 @@ function getLeaderboard(limit) {
     return { success: true, records: list.slice(0, maxRows) };
   } catch (err) {
     return { success: false, error: err.message, records: [] };
+  }
+}
+
+
+/**
+ * ฟังก์ชัน doPost(e)
+ * รองรับการบันทึกคะแนนจากหน้าเว็บภายนอก (เช่น GitHub Pages) ผ่าน fetch() แบบ POST
+ */
+function doPost(e) {
+  try {
+    var body = {};
+    if (e && e.postData && e.postData.contents) {
+      body = JSON.parse(e.postData.contents);
+    } else if (e && e.parameter) {
+      body = e.parameter;
+    }
+    var action = String(body.action || 'saveScore');
+    if (action === 'saveScore') {
+      var res = saveScore(
+        body.playerName,
+        body.score,
+        body.distance,
+        body.monstersDefeated,
+        body.maxCombo
+      );
+      return ContentService.createTextOutput(JSON.stringify(res))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+    return ContentService.createTextOutput(JSON.stringify({ success: false, error: 'Unknown action' }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({ success: false, error: err.message }))
+      .setMimeType(ContentService.MimeType.JSON);
   }
 }
