@@ -1438,6 +1438,14 @@
             <button id="toggle_settingsPassword" class="toggle-btn on" type="button">เปิดใช้งาน</button>
           </div>
         </div>
+        <div class="settings-section" style="padding:10px 12px;border-color:rgba(0,229,255,0.45);">
+          <div class="settings-section-title" style="margin-bottom:6px;">🔗 เชื่อมต่อ Google Drive &amp; Sheets (สำหรับ GitHub Pages)</div>
+          <div style="font-size:0.74rem;color:#c5b8e0;margin-bottom:6px;">วางลิงก์ Web App (/exec) ของ Google Apps Script เพื่อดึงรูปจาก Drive และเก็บคะแนนลง Sheets</div>
+          <div style="display:flex;gap:6px;">
+            <input id="gasWebAppUrlInput" class="cm-input" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+            <button id="btnSaveGasUrl" type="button" class="cm-mini-btn" style="background:#00897b;padding:8px 12px;white-space:nowrap;">💾 เชื่อมต่อ</button>
+          </div>
+        </div>
 
         <div class="settings-section" style="border-color:rgba(255,213,79,0.5);">
           <div class="settings-section-title" style="justify-content:space-between;flex-wrap:wrap;gap:4px;">
@@ -2611,19 +2619,94 @@
         }
       };
 
+
+      // ======================================================================
+      // สะพานเชื่อม GitHub Pages <-> Google Apps Script Web App (Drive & Sheets)
+      // ======================================================================
+      var STORAGE_GAS_URL_KEY = 'krudeaw_runner_gas_webapp_url';
+      function getGasWebAppUrl() {
+        try {
+          return (localStorage.getItem(STORAGE_GAS_URL_KEY) || '').trim();
+        } catch (e) {
+          return '';
+        }
+      }
+      function setGasWebAppUrl(url) {
+        try {
+          localStorage.setItem(STORAGE_GAS_URL_KEY, String(url || '').trim());
+        } catch (e) {}
+      }
+
+      function callGasJsonp(actionName, extraParams, onSuccess, onFailure) {
+        var baseUrl = getGasWebAppUrl();
+        if (!baseUrl) {
+          if (onFailure) onFailure(new Error('ยังไม่ได้ตั้งค่าลิงก์ Web App'));
+          return;
+        }
+        var cbName = 'krudeawGasCb_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
+        var q = ['action=' + encodeURIComponent(actionName), 'callback=' + encodeURIComponent(cbName)];
+        if (extraParams) {
+          Object.keys(extraParams).forEach(function (k) {
+            q.push(encodeURIComponent(k) + '=' + encodeURIComponent(extraParams[k]));
+          });
+        }
+        var sep = baseUrl.indexOf('?') === -1 ? '?' : '&';
+        var script = document.createElement('script');
+        var timer = setTimeout(function () {
+          cleanup();
+          if (onFailure) onFailure(new Error('หมดเวลาเชื่อมต่อ Web App'));
+        }, 25000);
+
+        function cleanup() {
+          clearTimeout(timer);
+          try { delete window[cbName]; } catch (err) { window[cbName] = undefined; }
+          if (script && script.parentNode) script.parentNode.removeChild(script);
+        }
+
+        window[cbName] = function (data) {
+          cleanup();
+          if (onSuccess) onSuccess(data);
+        };
+        script.onerror = function () {
+          cleanup();
+          if (onFailure) onFailure(new Error('โหลดข้อมูลจาก Web App ไม่สำเร็จ'));
+        };
+        script.src = baseUrl + sep + q.join('&');
+        document.body.appendChild(script);
+      }
+
       function initLoadGameAssets() {
         setLoadingProgress(30, '⚡ กำลังเปิดเกม V2...');
 
         var hasGas = typeof google !== 'undefined' && google.script && google.script.run;
-        if (!hasGas) {
-          finishLoadingPhase({
-            folderInfo: {
-              itemsCount: Assets.itemsAll.length,
-              powersCount: Assets.powersAll.length,
-              monstersCount: Assets.monstersAll.length,
-              effectsCount: Assets.effectsAll.length
+        var remoteGasUrl = getGasWebAppUrl();
+        if (!hasGas && remoteGasUrl) {
+          setTimeout(function () {
+            if (loadingScreen && !loadingScreen.classList.contains('hidden')) {
+              finishLoadingPhase(null);
             }
+          }, 600);
+          callGasJsonp('fastboot', null, async function (fastData) {
+            var alreadyOpen = loadingScreen && loadingScreen.classList.contains('hidden');
+            await processDriveAssets(fastData, alreadyOpen);
+            if (alreadyOpen) renderPortraitSlots();
+            callGasJsonp('secondary', null, async function (secData) {
+              await processDriveAssets(secData, true);
+              if (typeof randomizeRunEntities === 'function') randomizeRunEntities();
+              if (assetStatusBadge) {
+                assetStatusBadge.textContent =
+                  '⚡ [GitHub+Drive] ปีศาจ ' + Assets.monstersAll.length +
+                  ' | บอส ' + Assets.bossesAll.length +
+                  ' | มินิบอส ' + Assets.miniBossesAll.length;
+              }
+            });
+          }, function () {
+            if (loadingScreen && !loadingScreen.classList.contains('hidden')) finishLoadingPhase(null);
           });
+          return;
+        }
+        if (!hasGas) {
+          loadLocalExampleAssets();
           return;
         }
 
@@ -3369,6 +3452,15 @@
 
       function fetchLeaderboard() {
         var hasGas = typeof google !== 'undefined' && google.script && google.script.run;
+        var remoteGasUrl = getGasWebAppUrl();
+        if (!hasGas && remoteGasUrl) {
+          callGasJsonp('leaderboard', { limit: 10 }, function (res) {
+            var recs = (res && res.records) ? res.records : [];
+            renderLeaderboardInto(loginLeaderboardList, recs, 3);
+            renderLeaderboardInto(goLeaderboardList, recs);
+          });
+          return;
+        }
         if (!hasGas) {
           var local = [];
           try { local = JSON.parse(localStorage.getItem(STORAGE_LOCAL_LB_KEY) || '[]'); } catch (e) {}
@@ -3390,6 +3482,28 @@
 
       function submitScoreToSheets(name, score, dist, kills, maxCombo) {
         var hasGas = typeof google !== 'undefined' && google.script && google.script.run;
+        var remoteGasUrl = getGasWebAppUrl();
+        if (!hasGas && remoteGasUrl) {
+          goSaveStatus.textContent = 'กำลังบันทึกคะแนนลง Google Sheets (Krudeaw_run)...';
+          callGasJsonp('saveScore', {
+            playerName: name,
+            score: score,
+            distance: dist,
+            monstersDefeated: kills,
+            maxCombo: maxCombo
+          }, function (res) {
+            if (res && res.success) {
+              goSaveStatus.textContent = '✅ บันทึกคะแนนลง Google Sheets สำเร็จ!';
+              renderLeaderboardInto(goLeaderboardList, res.leaderboard);
+              renderLeaderboardInto(loginLeaderboardList, res.leaderboard, 3);
+            } else {
+              goSaveStatus.textContent = '⚠️ บันทึกคะแนนไม่สำเร็จ: ' + ((res && res.error) || 'ไม่ทราบสาเหตุ');
+            }
+          }, function (err) {
+            goSaveStatus.textContent = '⚠️ เชื่อมต่อ Google Sheets ไม่ได้: ' + err.message;
+          });
+          return;
+        }
         if (!hasGas) {
           var local = [];
           try { local = JSON.parse(localStorage.getItem(STORAGE_LOCAL_LB_KEY) || '[]'); } catch (e) {}
@@ -6096,7 +6210,25 @@
       var pwdErrorMsg = document.getElementById('pwdErrorMsg');
 
       function showActualSettingsModal() {
-        syncSettingsUI();
+  
+      var gasUrlInp = document.getElementById('gasWebAppUrlInput');
+      if (gasUrlInp) gasUrlInp.value = getGasWebAppUrl();
+      var btnSaveGas = document.getElementById('btnSaveGasUrl');
+      if (btnSaveGas) {
+        btnSaveGas.addEventListener('click', function () {
+          var val = gasUrlInp ? gasUrlInp.value.trim() : '';
+          setGasWebAppUrl(val);
+          if (val) {
+            showToast('🔗 บันทึกลิงก์ Web App แล้ว กำลังโหลดรูปและคะแนน...');
+            initLoadGameAssets();
+            fetchLeaderboard();
+          } else {
+            showToast('ล้างลิงก์ Web App แล้ว');
+          }
+        });
+      }
+
+      syncSettingsUI();
         refreshCustomMonsterManagerUI();
         refreshCustomPowerupManagerUI();
         if (Assets.monstersAll.length === 0 && typeof google !== 'undefined' && google.script && google.script.run) {
