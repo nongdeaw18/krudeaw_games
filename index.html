@@ -2624,12 +2624,14 @@
       // สะพานเชื่อม GitHub Pages <-> Google Apps Script Web App (Drive & Sheets)
       // ======================================================================
       var STORAGE_GAS_URL_KEY = 'krudeaw_runner_gas_webapp_url';
+      var DEFAULT_GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbxk6CY6SMmBM8uysByki65-ZWYwpglGR5gYTgzQLr_0fMdoJHwSe5E802IV3X5ciA5ulg/exec';
+
       function getGasWebAppUrl() {
         try {
-          return (localStorage.getItem(STORAGE_GAS_URL_KEY) || '').trim();
-        } catch (e) {
-          return '';
-        }
+          var saved = (localStorage.getItem(STORAGE_GAS_URL_KEY) || '').trim();
+          if (saved) return saved;
+        } catch (e) {}
+        return String(DEFAULT_GAS_WEB_APP_URL || '').trim();
       }
       function setGasWebAppUrl(url) {
         try {
