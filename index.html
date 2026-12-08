@@ -2677,38 +2677,460 @@
         document.body.appendChild(script);
       }
 
+
+      // ======================================================================
+      // ตัวโหลดทรัพย์สินจาก GitHub Repository โดยตรง (รองรับ Boss, Mini_boss, body_boss และทุกโฟลเดอร์)
+      // ======================================================================
+      var GITHUB_ASSET_CONFIG = {
+        owner: 'nongdeaw18',
+        repo: 'krudeaw_games',
+        branch: 'main'
+      };
+
+      function buildGitHubRawUrl_(repoPath) {
+        var clean = String(repoPath || '').replace(/^\/+|\/+$/g, '');
+        return 'https://raw.githubusercontent.com/' +
+          encodeURIComponent(GITHUB_ASSET_CONFIG.owner) + '/' +
+          encodeURIComponent(GITHUB_ASSET_CONFIG.repo) + '/' +
+          encodeURIComponent(GITHUB_ASSET_CONFIG.branch) + '/' +
+          clean.split('/').map(encodeURIComponent).join('/');
+      }
+
+      function isAssetImageFile_(name) {
+        return /\.(png|jpe?g|webp|gif)$/i.test(String(name || ''));
+      }
+
+      function isAssetVideoFile_(name) {
+        return /\.(mp4|webm)$/i.test(String(name || ''));
+      }
+
+      function classifyGitHubAssetFolder_(filePath, fileName) {
+        var full = (String(filePath || '') + '/' + String(fileName || '')).toLowerCase();
+        var fn = String(fileName || '').toLowerCase();
+
+        // 1. ตรวจสอบโฟลเดอร์ body_boss ก่อนเสมอ
+        if (
+          /(^|\/)body[_-]?boss(\b|[_-]|\/)/i.test(full) ||
+          /(^|\/)boss[_-]?body(\b|[_-]|\/)/i.test(full) ||
+          /(^|\/)ร่างบอส(\b|[_-]|\/)/i.test(full) ||
+          /^body[_-]/i.test(fn)
+        ) {
+          var bt = 'generic';
+          if (fn.indexOf('croc') !== -1 || fn.indexOf('gator') !== -1 || fn.indexOf('จระเข้') !== -1) bt = 'crocodile';
+          else if (fn.indexOf('cat') !== -1 || fn.indexOf('แมว') !== -1) bt = 'cat';
+          else if (fn.indexOf('jelly') !== -1 || fn.indexOf('แมงกะพรุน') !== -1) bt = 'jellyfish';
+          else if (fn.indexOf('bat') !== -1 || fn.indexOf('ค้างคาว') !== -1) bt = 'bat';
+          else if (fn.indexOf('star') !== -1 || fn.indexOf('ปลาดาว') !== -1) bt = 'starfish';
+          else if (fn.indexOf('mermaid') !== -1 || fn.indexOf('เงือก') !== -1) bt = 'mermaid';
+          return { group: 'boss_body', bodyType: bt };
+        }
+
+        // 2. ตรวจสอบโฟลเดอร์ Mini_boss / miniboss / มินิบอส
+        if (
+          /(^|\/)mini[_-]?boss(es)?(\b|[_-]|\/)/i.test(full) ||
+          /(^|\/)มินิบอส(\b|[_-]|\/)/i.test(full) ||
+          /mini[_-]?boss/i.test(fn)
+        ) {
+          return { group: 'mini_boss' };
+        }
+
+        // 3. ตรวจสอบโฟลเดอร์ Boss / bosses / บอส หรือชื่อไฟล์ขึ้นต้นด้วย boss
+        if (
+          /(^|\/)boss(es)?(\b|[_-]|\/)/i.test(full) ||
+          /(^|\/)บอส(\b|[_-]|\/)/i.test(full) ||
+          /^bo+s+[\s_-]*\d*/i.test(fn)
+        ) {
+          var mB = fn.match(/bo+s+[\s_-]*(\d+)/i);
+          return { group: 'boss', stageNum: mB ? parseInt(mB[1], 10) : null };
+        }
+
+        if (
+          full.indexOf('player_folder') !== -1 || full.indexOf('/player/') !== -1 ||
+          full.indexOf('/players/') !== -1 || full.indexOf('/hero/') !== -1 ||
+          full.indexOf('sprite') !== -1 || full.indexOf('spirit') !== -1 ||
+          full.indexOf('portrait') !== -1 || fn.indexOf('portrait') !== -1 ||
+          fn.indexOf('player_') === 0
+        ) {
+          return { group: 'player' };
+        }
+
+        if (full.indexOf('background') !== -1 || full.indexOf('/bg/') !== -1 || /^stage[1-5]/i.test(fn) || /^bg[1-5]/i.test(fn)) {
+          var stKey = 'generic';
+          for (var s = 1; s <= 5; s++) {
+            if (fn.indexOf('stage' + s) !== -1 || fn.indexOf('bg' + s) !== -1 || fn.indexOf('ด่าน' + s) !== -1) {
+              stKey = 'stage' + s;
+              break;
+            }
+          }
+          return { group: 'background', stageKey: stKey };
+        }
+
+        if (full.indexOf('prop') !== -1 || full.indexOf('scenery') !== -1 || full.indexOf('ฉากประกอบ') !== -1) {
+          var prStage = 'generic';
+          for (var ps = 1; ps <= 5; ps++) {
+            if (fn.indexOf('stage' + ps) !== -1) { prStage = 'stage' + ps; break; }
+          }
+          return { group: 'prop', stageKey: prStage };
+        }
+
+        if (full.indexOf('item') !== -1 || full.indexOf('ไอเทม') !== -1) {
+          var itType = 'generic';
+          if (/heal|hp|heart|potion|เลือด/.test(fn)) itType = 'heal';
+          else if (/magnet|ดูด|แม่เหล็ก/.test(fn)) itType = 'magnet';
+          else if (/shield|armor|เกราะ|โล่/.test(fn)) itType = 'shield';
+          else if (/speed|dash|boost|fast|เร็ว|พุ่ง/.test(fn)) itType = 'speed';
+          else if (/stun|shock|bomb|สตั๊น|ผลัก/.test(fn)) itType = 'stun';
+          return { group: 'item', itemType: itType };
+        }
+
+        if (full.indexOf('power') !== -1 || full.indexOf('skill') !== -1 || full.indexOf('พลัง') !== -1) {
+          var pwType = 'generic';
+          if (/charge|blast|beam|ชาร์จ/.test(fn)) pwType = 'charge_blast';
+          else if (/slash|sword|player|ดาบ|ฟัน/.test(fn)) pwType = 'player_slash';
+          else if (/air|high|บน|อากาศ/.test(fn)) pwType = 'shockwave_air';
+          else if (/ground|shock|wave|พื้น|คลื่น/.test(fn)) pwType = 'shockwave_ground';
+          else if (/fire|ball|proj|bullet|ลูกไฟ|กระสุน/.test(fn)) pwType = 'fireball';
+          return { group: 'power', powerType: pwType };
+        }
+
+        if (full.indexOf('effect') !== -1 || full.indexOf('/fx/') !== -1 || full.indexOf('vfx') !== -1 || full.indexOf('เอฟเฟกต์') !== -1) {
+          var fxType = 'generic';
+          if (/shield|เกราะ|โล่/.test(fn)) fxType = 'shield_aura';
+          else if (/stun|star|dizzy|สตั๊น|ดาว/.test(fn)) fxType = 'stun_star';
+          else if (/hit|spark|boom|explode|ชน|ระเบิด/.test(fn)) fxType = 'hit_spark';
+          else if (/speed|dash|boost|เร็ว/.test(fn)) fxType = 'speed_aura';
+          else if (/heal|heart|ฟื้น/.test(fn)) fxType = 'heal_aura';
+          return { group: 'effect', effectType: fxType };
+        }
+
+        if (full.indexOf('monster') !== -1 || full.indexOf('มอนสเตอร์') !== -1 || full.indexOf('ปีศาจ') !== -1 || fn.indexOf('monster') !== -1) {
+          var mType = 'generic';
+          if (/fly|bat|bird|air|บิน/.test(fn)) mType = 'flying';
+          else if (/ground|walk|เดิน/.test(fn)) mType = 'ground';
+          return { group: 'monster', monsterType: mType };
+        }
+
+        return { group: 'other' };
+      }
+
+      async function fetchGitHubTreeFiles_() {
+        var apiUrl = 'https://api.github.com/repos/' +
+          encodeURIComponent(GITHUB_ASSET_CONFIG.owner) + '/' +
+          encodeURIComponent(GITHUB_ASSET_CONFIG.repo) + '/git/trees/' +
+          encodeURIComponent(GITHUB_ASSET_CONFIG.branch) + '?recursive=1';
+        try {
+          var resp = await fetch(apiUrl, { cache: 'no-store' });
+          if (!resp.ok) return null;
+          var json = await resp.json();
+          if (!json || !Array.isArray(json.tree)) return null;
+          return json.tree.filter(function (node) {
+            return node && node.type === 'blob' && (isAssetImageFile_(node.path) || isAssetVideoFile_(node.path));
+          });
+        } catch (e) {
+          return null;
+        }
+      }
+
+      async function loadAssetsFromGitHubRepo() {
+        setLoadingProgress(40, '📦 กำลังโหลดรูปภาพจาก GitHub Repository...');
+        var treeFiles = await fetchGitHubTreeFiles_();
+        var candidates = [];
+
+        if (treeFiles && treeFiles.length > 0) {
+          for (var i = 0; i < treeFiles.length; i++) {
+            var p = treeFiles[i].path;
+            var parts = p.split('/');
+            var fname = parts[parts.length - 1];
+            candidates.push({
+              path: p,
+              name: fname,
+              url: buildGitHubRawUrl_(p),
+              isVideo: isAssetVideoFile_(fname)
+            });
+          }
+        } else {
+          var fallbackPaths = [
+            'PLAYER_FOLDER/portrait.png', 'PLAYER_FOLDER/run.gif', 'PLAYER_FOLDER/jump.gif',
+            'PLAYER_FOLDER/attack_1.gif', 'PLAYER_FOLDER/attack_2.gif', 'PLAYER_FOLDER/hurt.gif', 'PLAYER_FOLDER/dead.gif',
+            'player/portrait.png', 'player/run.gif', 'sprite/player.png', 'spirit/player.png',
+            'BACKGROUNDS_FOLDER/stage1.png', 'BACKGROUNDS_FOLDER/stage2.png', 'BACKGROUNDS_FOLDER/stage3.png',
+            'BACKGROUNDS_FOLDER/stage4.png', 'BACKGROUNDS_FOLDER/stage5.png',
+            'backgrounds/stage1.png', 'backgrounds/stage2.png', 'backgrounds/stage3.png',
+            'backgrounds/stage4.png', 'backgrounds/stage5.png',
+            'ITEMS_FOLDER/heal.png', 'ITEMS_FOLDER/magnet.png', 'ITEMS_FOLDER/shield.png', 'ITEMS_FOLDER/speed.png', 'ITEMS_FOLDER/stun.png',
+            'items/heal.png', 'items/magnet.png', 'items/shield.png', 'items/speed.png', 'items/stun.png',
+            'POWERS_FOLDER/fireball.png', 'POWERS_FOLDER/shockwave_ground.png', 'POWERS_FOLDER/player_slash.png', 'POWERS_FOLDER/charge_blast.png',
+            'powers/fireball.png', 'powers/shockwave_ground.png', 'powers/player_slash.png', 'powers/charge_blast.png',
+            'MONSTERS_FOLDER/monster_01.png', 'MONSTERS_FOLDER/monster_02.png', 'MONSTERS_FOLDER/monster_03.png', 'MONSTERS_FOLDER/monster_04.png', 'MONSTERS_FOLDER/monster_05.png',
+            'monsters/monster_01.png', 'monsters/monster_02.png', 'monsters/monster_03.png', 'monsters/monster_04.png', 'monsters/monster_05.png',
+            'Boss/BOSS1.png', 'Boss/BOSS2.png', 'Boss/BOSS3.png', 'Boss/BOSS4.png', 'Boss/BOSS5.png',
+            'MONSTERS_FOLDER/Boss/BOSS1.png', 'MONSTERS_FOLDER/Boss/BOSS2.png', 'MONSTERS_FOLDER/Boss/BOSS3.png', 'MONSTERS_FOLDER/Boss/BOSS4.png', 'MONSTERS_FOLDER/Boss/BOSS5.png',
+            'Mini_boss/miniboss_01.png', 'Mini_boss/miniboss_02.png', 'Mini_boss/miniboss_03.png', 'Mini_boss/miniboss_04.png',
+            'MONSTERS_FOLDER/Mini_boss/miniboss_01.png', 'MONSTERS_FOLDER/Mini_boss/miniboss_02.png', 'MONSTERS_FOLDER/Mini_boss/miniboss_03.png', 'MONSTERS_FOLDER/Mini_boss/miniboss_04.png',
+            'body_boss/body_crocodile.png', 'body_boss/body_cat.png', 'body_boss/body_jellyfish.png', 'body_boss/body_bat.png', 'body_boss/body_starfish.png', 'body_boss/body_mermaid.png',
+            'Boss/body_boss/body_crocodile.png', 'Boss/body_boss/body_cat.png', 'Boss/body_boss/body_jellyfish.png', 'Boss/body_boss/body_bat.png', 'Boss/body_boss/body_starfish.png', 'Boss/body_boss/body_mermaid.png',
+            'EFFECTS_FOLDER/shield_aura.png', 'EFFECTS_FOLDER/stun_star.png', 'EFFECTS_FOLDER/speed_aura.png', 'EFFECTS_FOLDER/hit_spark.png',
+            'effects/shield_aura.png', 'effects/stun_star.png', 'effects/speed_aura.png', 'effects/hit_spark.png'
+          ];
+          for (var fp = 0; fp < fallbackPaths.length; fp++) {
+            var fPath = fallbackPaths[fp];
+            var fName = fPath.split('/').pop();
+            candidates.push({
+              path: fPath,
+              name: fName,
+              url: buildGitHubRawUrl_(fPath),
+              isVideo: isAssetVideoFile_(fName)
+            });
+          }
+        }
+
+        if (candidates.length === 0) return false;
+
+        var gifMap = Object.assign({}, Assets._playerGifSrcMap || {});
+        var loadedCount = 0;
+
+        await Promise.all(candidates.map(async function (item) {
+          var meta = classifyGitHubAssetFolder_(item.path, item.name);
+          var fnLow = item.name.toLowerCase();
+
+          if (meta.group === 'player') {
+            if (item.isVideo) {
+              if (!Assets.playerVideoEl) {
+                await setPlayerMedia(item.url, 'video/mp4', item.name);
+                loadedCount++;
+              }
+              return;
+            }
+            if (/\.gif$/i.test(item.name)) {
+              var actKey = 'run';
+              if (fnLow.indexOf('portrait') !== -1 || fnLow.indexOf('login') !== -1) {
+                var ptClean = await loadAndCleanImage(item.url);
+                if (ptClean) { Assets.portrait = ptClean; loadedCount++; }
+                return;
+              }
+              if (fnLow.indexOf('attack_2') !== -1 || fnLow.indexOf('attack2') !== -1) actKey = 'attack2';
+              else if (fnLow.indexOf('attack_1') !== -1 || fnLow.indexOf('attack1') !== -1 || fnLow.indexOf('attack') !== -1) actKey = 'attack1';
+              else if (fnLow.indexOf('dead') !== -1 || fnLow.indexOf('death') !== -1) actKey = 'dead';
+              else if (fnLow.indexOf('hurt') !== -1 || fnLow.indexOf('hit') !== -1) actKey = 'hurt';
+              else if (fnLow.indexOf('jump') !== -1) actKey = 'jump';
+              else if (fnLow.indexOf('walk') !== -1) actKey = 'walk';
+              else if (fnLow.indexOf('idle') !== -1) actKey = 'idle';
+              else if (fnLow.indexOf('run') !== -1) actKey = 'run';
+              gifMap[actKey] = item.url;
+              loadedCount++;
+              return;
+            }
+
+            var pImgClean = await loadAndCleanImage(item.url);
+            if (pImgClean) {
+              if (fnLow.indexOf('portrait') !== -1 || fnLow.indexOf('login') !== -1) {
+                Assets.portrait = pImgClean;
+              } else {
+                Assets.playerSprite = pImgClean;
+                Assets.playerAnims = buildExactPlayerAnims(pImgClean);
+                Assets.playerMediaType = 'sprite';
+              }
+              loadedCount++;
+            }
+            return;
+          }
+
+          if (meta.group === 'background') {
+            var bgRaw = await loadRawImage(item.url);
+            if (bgRaw) {
+              var stK = meta.stageKey || 'generic';
+              Assets.backgroundsAll.push({ name: item.name, category: stK, image: bgRaw });
+              if (stK !== 'generic' && !Assets.backgroundsByStage[stK]) Assets.backgroundsByStage[stK] = bgRaw;
+              loadedCount++;
+            }
+            return;
+          }
+
+          if (meta.group === 'prop') {
+            var prRaw = await loadRawImage(item.url);
+            if (prRaw) {
+              var prObj = {
+                name: item.name,
+                image: prRaw,
+                isSmall: /bush|herb|cactus/.test(fnLow)
+              };
+              Assets.propsAll.push(prObj);
+              if (meta.stageKey && Assets.propsByStage[meta.stageKey]) {
+                Assets.propsByStage[meta.stageKey].push(prObj);
+              }
+              loadedCount++;
+            }
+            return;
+          }
+
+          if (meta.group === 'item') {
+            var itClean = await loadAndCleanImage(item.url);
+            if (itClean) {
+              var iType = meta.itemType || 'generic';
+              Assets.itemsAll.push({ name: item.name, category: iType, canvas: itClean });
+              if (iType !== 'generic' && !Assets.itemsByType[iType]) Assets.itemsByType[iType] = itClean;
+              loadedCount++;
+            }
+            return;
+          }
+
+          if (meta.group === 'power') {
+            var pwClean = await loadAndCleanImage(item.url);
+            if (pwClean) {
+              var pType = meta.powerType || 'generic';
+              Assets.powersAll.push({ name: item.name, category: pType, canvas: pwClean });
+              if (pType !== 'generic' && !Assets.powersByType[pType]) Assets.powersByType[pType] = pwClean;
+              loadedCount++;
+            }
+            return;
+          }
+
+          if (meta.group === 'boss') {
+            var bClean = await loadAndCleanImage(item.url);
+            if (bClean) {
+              var stNum = meta.stageNum || (Assets.bossesAll.length + 1);
+              Assets.bossesByStage['stage' + stNum] = bClean;
+              Assets.bossesAll.push({ name: item.name, stageNum: stNum, canvas: bClean, folderRole: 'boss' });
+              if (!Assets.monstersByType.boss) Assets.monstersByType.boss = bClean;
+              loadedCount++;
+            }
+            return;
+          }
+
+          if (meta.group === 'boss_body') {
+            var bbClean = await loadAndCleanImage(item.url);
+            if (bbClean) {
+              var bt = meta.bodyType || 'generic';
+              if (bt !== 'generic') {
+                Assets.bossBodiesByType[bt] = bbClean;
+              } else {
+                var bodyCycleKeys = ['crocodile', 'cat', 'jellyfish', 'bat', 'starfish', 'mermaid'];
+                var slotKey = bodyCycleKeys[Assets.bossBodiesAll.length % bodyCycleKeys.length];
+                if (!Assets.bossBodiesByType[slotKey]) Assets.bossBodiesByType[slotKey] = bbClean;
+              }
+              Assets.bossBodiesAll.push({ name: item.name, bodyType: bt, canvas: bbClean });
+              loadedCount++;
+            }
+            return;
+          }
+
+          if (meta.group === 'mini_boss') {
+            var mbClean = await loadAndCleanImage(item.url);
+            if (mbClean) {
+              Assets.miniBossesAll.push({ name: item.name, category: 'miniboss', canvas: mbClean, folderRole: 'mini_boss' });
+              loadedCount++;
+            }
+            return;
+          }
+
+          if (meta.group === 'effect') {
+            var fxClean = await loadAndCleanImage(item.url);
+            if (fxClean) {
+              var fType = meta.effectType || 'generic';
+              Assets.effectsAll.push({ name: item.name, category: fType, canvas: fxClean });
+              if (fType !== 'generic' && !Assets.effectsByType[fType]) Assets.effectsByType[fType] = fxClean;
+              loadedCount++;
+            }
+            return;
+          }
+
+          if (meta.group === 'monster') {
+            var mClean = await loadAndCleanImage(item.url);
+            if (mClean) {
+              var mFrame = extractBestSingleSprite(mClean);
+              var mCat = meta.monsterType || 'generic';
+              Assets.monstersAll.push({ name: item.name, category: mCat, canvas: mFrame, folderRole: 'normal' });
+              if (mCat !== 'generic' && !Assets.monstersByType[mCat]) Assets.monstersByType[mCat] = mFrame;
+              loadedCount++;
+            }
+          }
+        }));
+
+        if (Object.keys(gifMap).length > 0) {
+          Assets._playerGifSrcMap = gifMap;
+          setPlayerGifStates(gifMap);
+        }
+
+        // ผูกมินิบอสที่โหลดได้จาก MINI_BOSS (เช่น miniboss_01..04) เข้ากับรายการมอนสเตอร์ในเกมอัตโนมัติ
+        if (Assets.miniBossesAll && Assets.miniBossesAll.length > 0) {
+          if (!Array.isArray(settings.customMonsters)) settings.customMonsters = [];
+          var existingByImg = {};
+          for (var em = 0; em < settings.customMonsters.length; em++) {
+            var eKey = String(settings.customMonsters[em].imageName || '').toLowerCase();
+            if (eKey) existingByImg[eKey] = true;
+          }
+          for (var mbIdx = 0; mbIdx < Assets.miniBossesAll.length; mbIdx++) {
+            var mbItem = Assets.miniBossesAll[mbIdx];
+            var mbLow = String(mbItem.name || '').toLowerCase();
+            if (!existingByImg[mbLow]) {
+              existingByImg[mbLow] = true;
+              settings.customMonsters.push({
+                id: 'gh_mini_' + (mbIdx + 1) + '_' + mbItem.name,
+                name: 'มินิบอส ' + String(mbItem.name || '').replace(/\.[^.]+$/, ''),
+                imageName: mbItem.name,
+                moveType: (mbIdx % 2 === 1) ? 'flying' : 'ground',
+                tier: 'miniboss',
+                hp: 135 + mbIdx * 15,
+                atk: 22 + mbIdx * 3,
+                def: 12 + mbIdx * 2,
+                speedMul: Number((1.05 + mbIdx * 0.06).toFixed(2)),
+                critChance: 20 + mbIdx * 3,
+                abilities: rollRandomAbilities(1 + (mbIdx % 2))
+              });
+            }
+          }
+        }
+
+        if (typeof randomizeRunEntities === 'function') randomizeRunEntities();
+        return loadedCount > 0;
+      }
+
       function initLoadGameAssets() {
         setLoadingProgress(30, '⚡ กำลังเปิดเกม V2...');
 
         var hasGas = typeof google !== 'undefined' && google.script && google.script.run;
-        var remoteGasUrl = getGasWebAppUrl();
-        if (!hasGas && remoteGasUrl) {
-          setTimeout(function () {
-            if (loadingScreen && !loadingScreen.classList.contains('hidden')) {
-              finishLoadingPhase(null);
-            }
-          }, 600);
-          callGasJsonp('fastboot', null, async function (fastData) {
-            var alreadyOpen = loadingScreen && loadingScreen.classList.contains('hidden');
-            await processDriveAssets(fastData, alreadyOpen);
-            if (alreadyOpen) renderPortraitSlots();
-            callGasJsonp('secondary', null, async function (secData) {
-              await processDriveAssets(secData, true);
-              if (typeof randomizeRunEntities === 'function') randomizeRunEntities();
+        if (!hasGas) {
+          loadAssetsFromGitHubRepo().then(function (okGh) {
+            if (okGh) {
+              finishLoadingPhase({
+                folderInfo: {
+                  itemsCount: Assets.itemsAll.length,
+                  powersCount: Assets.powersAll.length,
+                  monstersCount: Assets.monstersAll.length,
+                  effectsCount: Assets.effectsAll.length
+                }
+              });
               if (assetStatusBadge) {
                 assetStatusBadge.textContent =
-                  '⚡ [GitHub+Drive] ปีศาจ ' + Assets.monstersAll.length +
+                  '⚡ [GitHub Assets] ปีศาจ ' + Assets.monstersAll.length +
                   ' | บอส ' + Assets.bossesAll.length +
-                  ' | มินิบอส ' + Assets.miniBossesAll.length;
+                  ' | มินิบอส ' + Assets.miniBossesAll.length +
+                  ' | ร่างบอส ' + Assets.bossBodiesAll.length;
               }
-            });
-          }, function () {
-            if (loadingScreen && !loadingScreen.classList.contains('hidden')) finishLoadingPhase(null);
+              return;
+            }
+            var remoteGasUrl = getGasWebAppUrl();
+            if (remoteGasUrl) {
+              setTimeout(function () {
+                if (loadingScreen && !loadingScreen.classList.contains('hidden')) {
+                  finishLoadingPhase(null);
+                }
+              }, 600);
+              callGasJsonp('fastboot', null, async function (fastData) {
+                var alreadyOpen = loadingScreen && loadingScreen.classList.contains('hidden');
+                await processDriveAssets(fastData, alreadyOpen);
+                if (alreadyOpen) renderPortraitSlots();
+                callGasJsonp('secondary', null, async function (secData) {
+                  await processDriveAssets(secData, true);
+                  if (typeof randomizeRunEntities === 'function') randomizeRunEntities();
+                });
+              }, function () {
+                if (loadingScreen && !loadingScreen.classList.contains('hidden')) finishLoadingPhase(null);
+              });
+              return;
+            }
+            loadLocalExampleAssets();
           });
-          return;
-        }
-        if (!hasGas) {
-          loadLocalExampleAssets();
           return;
         }
 
@@ -6591,16 +7013,24 @@
         if (sel) {
           var prevVal = sel.value;
           sel.innerHTML = '';
-          if (Assets.monstersAll.length === 0) {
+          var combinedPicker = Assets.monstersAll
+            .concat(Assets.miniBossesAll || [])
+            .concat(Assets.bossesAll || []);
+          if (combinedPicker.length === 0) {
             var opt0 = document.createElement('option');
             opt0.value = '';
-            opt0.textContent = '(ยังไม่มีรูปใน MONSTERS_FOLDER)';
+            opt0.textContent = '(ยังไม่มีรูปใน MONSTERS_FOLDER / Mini_boss / Boss)';
             sel.appendChild(opt0);
           } else {
-            for (var i = 0; i < Assets.monstersAll.length; i++) {
+            var seenNames = {};
+            for (var i = 0; i < combinedPicker.length; i++) {
+              var itemObj = combinedPicker[i];
+              if (!itemObj || !itemObj.name || seenNames[itemObj.name]) continue;
+              seenNames[itemObj.name] = true;
               var opt = document.createElement('option');
-              opt.value = Assets.monstersAll[i].name;
-              opt.textContent = '🖼️ ' + Assets.monstersAll[i].name;
+              opt.value = itemObj.name;
+              var prefixTag = itemObj.folderRole === 'boss' ? '👑 ' : (itemObj.folderRole === 'mini_boss' ? '🟣 ' : '🖼️ ');
+              opt.textContent = prefixTag + itemObj.name;
               sel.appendChild(opt);
             }
             if (prevVal) sel.value = prevVal;
